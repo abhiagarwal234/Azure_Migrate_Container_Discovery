@@ -1,0 +1,8 @@
+schemaVersion: 0.0.1
+isProduction: false
+accountableOwners:
+  service: d7c016b3-48dd-4733-8f89-bc4f68167b04
+routing:
+  defaultAreaPath:
+    org: msazure
+    path: One
