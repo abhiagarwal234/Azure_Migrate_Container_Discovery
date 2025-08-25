@@ -1,0 +1,181 @@
+#################################################################################
+#                         OneBranch Pipelines - Official                        #
+# This pipeline was created by EasyStart from a sample located at:              #
+#   https://aka.ms/obpipelines/easystart/samples                                #
+# Documentation:  https://aka.ms/obpipelines                                    #
+# Yaml Schema:    https://aka.ms/obpipelines/yaml/schema                        #
+# Retail Tasks:   https://aka.ms/obpipelines/tasks                              #
+# Support:        https://aka.ms/onebranchsup                                   #
+#################################################################################
+
+trigger: none
+
+parameters: # parameters are shown up in ADO UI in a build queue time
+- name: 'debug'
+  displayName: 'Enable debug output'
+  type: boolean
+  default: true
+
+resources:
+  repositories: 
+    - repository: templates
+      type: git
+      name: OneBranch.Pipelines/GovernedTemplates
+      ref: refs/heads/main
+    
+    - repository: AzureMigrateContainerDiscovery # The name used to reference this repository in the checkout step
+      type: github
+      endpoint: GitHub_AzMigContainerDiscovery
+      name: Azure/azure-migrate-container-discovery
+      ref: refs/heads/main
+    
+  pipelines:
+    - pipeline: build
+      source: AzureMigrate-ContainerDiscovery-CI
+      branch: refs/heads/main
+
+variables:
+  CDP_DEFINITION_BUILD_COUNT: $[counter('', 0)] # needed for onebranch.pipeline.version task https://aka.ms/obpipelines/versioning
+  system.debug: ${{ parameters.debug }}
+  ENABLE_PRS_DELAYSIGN: 1
+  ROOT: $(Build.SourcesDirectory)
+  REPOROOT: $(Build.SourcesDirectory)
+  OUTPUTROOT: $(REPOROOT)\out
+  NUGET_XMLDOC_MODE: none
+  AzureMigrateContainerDiscoveryVersion: $[ resources.repositories.AzureMigrateContainerDiscovery.version ]
+  WindowsContainerImage: 'onebranch.azurecr.io/windows/ltsc2019/vse2022:latest' # Docker image which is used to build the project https://aka.ms/obpipelines/containers
+  major: 3
+  minor: 0
+
+name: $(major).$(minor).$(Year:yy)$(DayOfYear).$(Rev:r)
+
+extends:
+  template: v2/OneBranch.Official.CrossPlat.yml@templates # https://aka.ms/obpipelines/templates
+  parameters:
+    featureFlags:
+      EnableCDPxPAT: false
+      LinuxHostVersion:
+        Network: KS3 # This will run your pipeline in a special environment that will auto-block access to the OSS endpoints that the Wave 2 S360 items are flagging, so builds that try to reach out to OSS will fail.
+      WindowsHostVersion:
+        Network: KS3      
+    cloudvault: # https://aka.ms/obpipelines/cloudvault
+      enabled: true
+    globalSdl: # https://aka.ms/obpipelines/sdl
+      asyncSdl:
+        enabled: true
+        tsaOptionsFile: .config/tsaoptions.json
+      tsa:
+        enabled: false
+      codeinspector:
+        enabled: true
+      psscriptanalyzer:
+        enabled: true
+      sbom:
+        enabled: true
+        codeql:
+          compiled:
+            enabled: true
+      # credscan:
+      #   suppressionsFile: $(Build.SourcesDirectory)\.config\CredScanSuppressions.json
+      binskim:
+        break: true
+      policheck:
+        break: true
+
+    stages:
+    - stage: Verify_Download
+      jobs:
+      - job: main
+        pool:
+          type: windows  # read more about custom job pool types at https://aka.ms/obpipelines/yaml/jobs
+        
+        variables:
+          ob_outputDirectory: '$(REPOROOT)\out' # this directory is uploaded to pipeline artifacts, reddog and cloudvault. More info at https://aka.ms/obpipelines/artifacts
+          ob_sdl_binskim_break: true # https://aka.ms/obpipelines/sdl
+          ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/main') }}: # conditionally enable symbolsPublishing for main branch only
+            ob_symbolsPublishing_enabled: true # https://aka.ms/obpipelines/symbols
+          
+          # ob_sdl_suppression_suppressionFile: $(Build.SourcesDirectory)\.gdn\build.official.gdnsuppress
+
+        steps:
+          - download: build
+            artifact: drop_build_main
+
+    - stage: Prod_Download
+      dependsOn: Verify_Download
+      variables:
+        ob_release_environment: Production
+      jobs:
+      - job: main
+        pool:
+          type: release
+        steps:
+          - download: build # Validate download of pipeline artifacts
+            artifact: drop_build_main
+    
+    - stage: Release
+      dependsOn: Prod_Download
+      jobs:
+      - job: main
+        pool:
+          type: windows  # read more about custom job pool types at https://aka.ms/obpipelines/yaml/jobs
+        
+        variables:
+          ob_outputDirectory: '$(REPOROOT)\out' # this directory is uploaded to pipeline artifacts, reddog and cloudvault. More info at https://aka.ms/obpipelines/artifacts
+          ob_sdl_binskim_break: true # https://aka.ms/obpipelines/sdl
+          ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/main') }}: # conditionally enable symbolsPublishing for main branch only
+            ob_symbolsPublishing_enabled: true # https://aka.ms/obpipelines/symbols
+          
+          # ob_sdl_suppression_suppressionFile: $(Build.SourcesDirectory)\.gdn\build.official.gdnsuppress
+
+        steps:
+          - checkout: AzureMigrateContainerDiscovery
+
+          - task: CmdLine@2
+            inputs:
+              script: '.version\version.cmd'
+              workingDirectory: '$(Build.SourcesDirectory)\azure-migrate-container-discovery'
+
+          - task: NuGetCommand@2
+            inputs:
+              command: 'restore'
+              restoreSolution: 'azure-migrate-container-discovery/src/*.sln'
+              feedsToUse: 'select'
+              vstsFeed: 'One/AzureMigrate-ContainerDiscovery-Consumption'
+              includeNuGetOrg: false
+              
+          - task: VSBuild@1
+            inputs:
+                solution: 'azure-migrate-container-discovery/src/*.sln'
+                msbuildArgs: '/p:TargetProfile=Cloud'
+                platform: 'Any CPU'
+                configuration: 'Release'
+
+          - task: onebranch.pipeline.signing@1 # https://aka.ms/obpipelines/signing
+            displayName: 'Sign output'
+            inputs:
+              command: 'sign'
+              signing_environment: 'external_distribution'
+              cp_code: '400'
+              files_to_sign: '**/*.exe;**/*.dll;**/*.ps1;**/*.psm1'
+              search_root: '$(Build.SourcesDirectory)\azure-migrate-container-discovery\src\bin\Release'
+
+          - task: ArchiveFiles@2
+            inputs:
+              rootFolderOrFile: '$(Build.SourcesDirectory)\azure-migrate-container-discovery\src\bin\Release'
+              includeRootFolder: false
+              archiveType: 'zip'
+              archiveFile: '$(Build.SourcesDirectory)/out/AzMigContainerDiscovery.zip'
+              replaceExistingArchive: true
+
+          - task: GitHubRelease@1
+            inputs:
+              gitHubConnection: 'GitHub_AzMigContainerDiscovery'
+              repositoryName: 'Azure/azure-migrate-container-discovery'
+              action: 'create'
+              target: $(AzureMigrateContainerDiscoveryVersion)
+              tagSource: userSpecifiedTag
+              tag: 'tags/$(Build.BuildNumber)'
+              title: 'v$(Build.BuildNumber)'
+              assets: '$(Build.SourcesDirectory)/out/AzMigContainerDiscovery.zip'
+              addChangeLog: false
