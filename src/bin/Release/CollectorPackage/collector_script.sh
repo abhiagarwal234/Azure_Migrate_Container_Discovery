@@ -512,10 +512,6 @@ FINAL_JSON=$(jq -n \
 }'
 )
 
-
-echo "$FINAL_JSON" > full_inventory_{$SERVER_NAME}.json
-echo "✅ Inventory saved to full_inventory_{$SERVER_NAME}.json"
-
 # -----------------------------
 # Save output into collector_output folder
 # -----------------------------
