@@ -16,7 +16,7 @@ mkdir -p "$OUTPUT_DIR"
 # ==============================
 # Setup Error Logging
 # ==============================
-LOG_FILE="$OUTPUT_DIR/aggregator_errors.log"
+LOG_FILE="$OUTPUT_DIR/output.log"
 : > "$LOG_FILE"   # clear log file
 
 log_info()  { echo "[INFO]  $*" | tee -a "$LOG_FILE"; }
