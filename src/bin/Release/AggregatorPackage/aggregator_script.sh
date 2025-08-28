@@ -4,20 +4,26 @@ DEPS_DIR="./deps"
 JQ_BIN="$DEPS_DIR/bin/jq"
 
 INVENTORY_DIR="./inventory"  # folder with JSON files
-OUTPUT_JSON="clusters_aggregated.json"
-OUTPUT_CSV="clusters_aggregated.csv"
-
-SUMMARY_JSON="clusters_summary.json"
-SUMMARY_CSV="clusters_summary.csv"
-
-SERVER_CSV="servers_inventory.csv"
-CONTAINER_CSV="containers_inventory.csv"
+OUTPUT_DIR="./aggregator_output"
 
 # Ensure jq is available
 if [[ ! -x "$JQ_BIN" ]]; then
     echo "jq not found in $JQ_BIN"
     exit 1
 fi
+
+# Create output directory
+mkdir -p "$OUTPUT_DIR"
+
+# Define output files inside the output directory
+OUTPUT_JSON="$OUTPUT_DIR/clusters_aggregated.json"
+OUTPUT_CSV="$OUTPUT_DIR/clusters_aggregated.csv"
+
+SUMMARY_JSON="$OUTPUT_DIR/clusters_summary.json"
+SUMMARY_CSV="$OUTPUT_DIR/clusters_summary.csv"
+
+SERVER_CSV="$OUTPUT_DIR/servers_inventory.csv"
+CONTAINER_CSV="$OUTPUT_DIR/containers_inventory.csv"
 
 # Start fresh JSON files
 "$JQ_BIN" -n '{}' > "$OUTPUT_JSON"
@@ -211,7 +217,7 @@ echo "Total_Servers_Scanned,Servers_With_Containers,Total_Containers,Total_Uniqu
 ] | @csv
 ' "$SUMMARY_JSON" >> "$SUMMARY_CSV"
 
-echo "✅ Generated files:"
+echo "✅ Generated files in $OUTPUT_DIR:"
 echo " - $OUTPUT_JSON"
 echo " - $OUTPUT_CSV"
 echo " - $SUMMARY_JSON"
