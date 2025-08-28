@@ -59,9 +59,9 @@ IMAGES_TMP=$(mktemp)
 # ==============================
 echo "Host Server,FQDN,IP Address,OS Type,OS Version,Kernel Version,Memory,CPU Cores,CPU Metadata,CPU Usage Percent,Memory Usage Percent,Disk Count,Disk Names,Is Container Host,Container Runtime1,Container Runtime1 Version,Container Runtime2,Container Runtime2 Version,Container Runtime3,Container Runtime3 Version,Containers Count,Pods Count,Is K8s Node,Node Type,Kubernetes Version,Cluster Hash" > "$SERVER_CSV"
 
-echo "Container ID,Container Name,Image ID,Image Name,Image Tag,Host Server,Runtime,CPU Limit,Memory Limit MB,Running As Root,Entrypoint,Command,Namespace,Is Stateful,Exposed Ports,Host Port Mapping,Restart Policy,Network Mode,Labels,Env Vars" > "$CONTAINER_CSV"
+echo "Container Name,Image Name,Image Tag,Host Server,Runtime,CPU Limit,Memory Limit MB,Running As Root,Entrypoint,Command,Namespace,Is Stateful,Exposed Ports,Host Port Mapping,Restart Policy,Network Mode,Labels,Env Vars" > "$CONTAINER_CSV"
 
-echo "Cluster CA,User Nodes,System Nodes,Pods Count,Namespaces,Namespace Count,Cluster Versions" > "$OUTPUT_CSV"
+echo "Cluster CA,User Nodes,System Nodes,Pods Count,Cluster Versions,Namespace Count,Namespaces" > "$OUTPUT_CSV"
 
 # ==============================
 # Process Inventory Files
@@ -90,35 +90,29 @@ for file in "$INVENTORY_DIR"/*.json; do
 
     # ---- Server CSV Row ----
     "$JQ_BIN" -r '
+    .container_inventory | to_entries[]? |
     [
-        .server_inventory.server_name,
-        .server_inventory.fqdn,
-        .server_inventory.ip_address,
-        .server_inventory.os_type,
-        .server_inventory.os_version,
-        .server_inventory.kernel_version,
-        .server_inventory.memory,
-        .server_inventory.cpu_cores,
-        .server_inventory.cpu_metadata,
-        .server_inventory.cpu_usage_percent,
-        .server_inventory.memory_usage_percent,
-        .server_inventory.disk_count,
-        .server_inventory.disk_names,
-        .server_inventory.is_container_host,
-        .server_inventory.container_runtime1,
-        .server_inventory.container_runtime1_version,
-        .server_inventory.container_runtime2,
-        .server_inventory.container_runtime2_version,
-        .server_inventory.container_runtime3,
-        .server_inventory.container_runtime3_version,
-        .server_inventory.containers_count,
-        .server_inventory.pods_count,
-        .server_inventory.is_k8s_node,
-        .server_inventory.node_type,
-        .server_inventory.kubernetes_version,
-        .server_inventory.k8s_cluster["ca.crt"]
+        .value.container_name,
+        .value.image_name,
+        .value.image_tag,
+        .value.host_server,
+        .value.runtime,
+        .value.cpu_limit,
+        .value.memory_limit_mb,
+        .value.running_as_root,
+        .value.entrypoint,
+        .value.command,
+        .value.namespace,
+        .value.is_stateful,
+        (.value.exposed_ports | tojson),
+        (.value.host_port_mapping | tojson),
+        .value.restart_policy,
+        .value.network_mode,
+        (.value.labels | tojson),
+        (.value.env_vars | tostring)
     ] | @csv
-    ' "$file" >> "$SERVER_CSV" || log_error "Failed processing server data from $file"
+    ' "$file" >> "$CONTAINER_CSV" || log_error "Failed processing container data from $file"
+
 
     # ---- Container CSV Rows ----
     "$JQ_BIN" -r '
@@ -155,7 +149,7 @@ for file in "$INVENTORY_DIR"/*.json; do
             IS_USER=0; IS_SYSTEM=1
         fi
 
-        echo "\"$CA_CRT\",\"$IS_USER\",\"$IS_SYSTEM\",\"$POD_COUNT\",\"$(echo "$NS_JSON" | "$JQ_BIN" -r '.[]' | paste -sd';' -)\",\"$(echo "$NS_JSON" | "$JQ_BIN" length)\",\"$K8S_VERSION\"" >> "$OUTPUT_CSV"
+        echo "\"$CA_CRT\",\"$IS_USER\",\"$IS_SYSTEM\",\"$POD_COUNT\",\"$K8S_VERSION\",\"$(echo "$NS_JSON" | "$JQ_BIN" length)\",\"$(echo "$NS_JSON" | "$JQ_BIN" -r '.[]' | paste -sd';' -)\"" >> "$OUTPUT_CSV"
     fi
 done
 
