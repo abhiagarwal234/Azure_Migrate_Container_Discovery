@@ -10,6 +10,9 @@ OUTPUT_CSV="clusters_aggregated.csv"
 SUMMARY_JSON="clusters_summary.json"
 SUMMARY_CSV="clusters_summary.csv"
 
+SERVER_CSV="servers_inventory.csv"
+CONTAINER_CSV="containers_inventory.csv"
+
 # Ensure jq is available
 if [[ ! -x "$JQ_BIN" ]]; then
     echo "jq not found in $JQ_BIN"
@@ -29,11 +32,18 @@ TOTAL_CONTAINERS=0
 IMAGES_TMP=$(mktemp)
 > "$IMAGES_TMP"   # empty tmp file for images
 
+# Prepare server and container CSVs
+echo "Server_Name,FQDN,Hostname,IP_Address,OS_Type,OS_Name,OS_Version,Kernel_Version,Memory,CPU_Cores,CPU_Metadata,CPU_Usage_Percent,Memory_Usage_Percent,Disk_Count,Disk_Names,Is_Container_Host,Container_Runtime1,Container_Runtime1_Version,Container_Runtime2,Container_Runtime2_Version,Container_Runtime3,Container_Runtime3_Version,Containers_Count,Pods_Count,Is_K8s_Node,Node_Type,Kubernetes_Version,Cluster_Hash" > "$SERVER_CSV"
+
+echo "Container_ID,Container_Name,Image_ID,Image_Name,Image_Tag,Host_Server,Runtime,CPU_Limit,Memory_Limit_MB,Running_As_Root,Entrypoint,Command,Namespace,Is_Stateful,Exposed_Ports,Host_Port_Mapping,Restart_Policy,Network_Mode,Labels,Env_Vars" > "$CONTAINER_CSV"
+
 for file in "$INVENTORY_DIR"/*.json; do
     TOTAL_SERVERS=$((TOTAL_SERVERS+1))
 
     CA_CRT=$("$JQ_BIN" -r '.server_inventory.k8s_cluster."ca.crt"' "$file")
     SERVER_NAME=$("$JQ_BIN" -r '.server_inventory.server_name' "$file")
+    CPU_USAGE_PERCENT=$("$JQ_BIN" -r '.server_inventory.cpu_usage_percent // 0' "$file")
+    MEMORY_USAGE_PERCENT=$("$JQ_BIN" -r '.server_inventory.memory_usage_percent // 0' "$file")
     NODE_TYPE=$("$JQ_BIN" -r '.server_inventory.node_type' "$file")
     POD_COUNT=$("$JQ_BIN" -r '.server_inventory.pods_count // 0' "$file")
     K8S_VERSION=$("$JQ_BIN" -r '.server_inventory.kubernetes_version // "unknown"' "$file")
@@ -47,6 +57,68 @@ for file in "$INVENTORY_DIR"/*.json; do
 
     "$JQ_BIN" -r '.cluster_inventory.images[]? // empty' "$file" >> "$IMAGES_TMP"
 
+    # -------- Server CSV Row --------
+    "$JQ_BIN" -r '
+    [
+        .server_inventory.server_name,
+        .server_inventory.fqdn,
+        .server_inventory.hostname_uname,
+        .server_inventory.ip_address,
+        .server_inventory.os_type,
+        .server_inventory.os_name,
+        .server_inventory.os_version,
+        .server_inventory.kernel_version,
+        .server_inventory.memory,
+        .server_inventory.cpu_cores,
+        .server_inventory.cpu_metadata,
+        .server_inventory.cpu_usage_percent,
+        .server_inventory.memory_usage_percent,
+        .server_inventory.disk_count,
+        .server_inventory.disk_names,
+        .server_inventory.is_container_host,
+        .server_inventory.container_runtime1,
+        .server_inventory.container_runtime1_version,
+        .server_inventory.container_runtime2,
+        .server_inventory.container_runtime2_version,
+        .server_inventory.container_runtime3,
+        .server_inventory.container_runtime3_version,
+        .server_inventory.containers_count,
+        .server_inventory.pods_count,
+        .server_inventory.is_k8s_node,
+        .server_inventory.node_type,
+        .server_inventory.kubernetes_version,
+        .server_inventory.k8s_cluster["ca.crt"]
+    ] | @csv
+    ' "$file" >> "$SERVER_CSV"
+
+    # -------- Container CSV Rows --------
+    "$JQ_BIN" -r '
+    .container_inventory | to_entries[] |
+    [
+        .key,
+        .value.container_name,
+        .value.image_id,
+        .value.image_name,
+        .value.image_tag,
+        .value.host_server,
+        .value.runtime,
+        .value.cpu_limit,
+        .value.memory_limit_mb,
+        .value.running_as_root,
+        .value.entrypoint,
+        .value.command,
+        .value.namespace,
+        .value.is_stateful,
+        (.value.exposed_ports | tojson),
+        (.value.host_port_mapping | tojson),
+        .value.restart_policy,
+        .value.network_mode,
+        (.value.labels | tojson),
+        (.value.env_vars | tostring)
+    ] | @csv
+    ' "$file" >> "$CONTAINER_CSV"
+
+    # -------- Aggregated Cluster JSON --------
     if [[ -z "$CA_CRT" || "$CA_CRT" == "null" || -z "$SERVER_NAME" || "$SERVER_NAME" == "null" ]]; then
         continue
     fi
@@ -113,12 +185,11 @@ TOTAL_CLUSTERS=$("$JQ_BIN" 'keys | length' "$OUTPUT_JSON")
 # -------------------------------
 
 # Aggregated CSV
-echo "Cluster_CA,Servers,User_Nodes,System_Nodes,Pods_Count,Namespaces,Namespace_Count,Cluster_Versions" > "$OUTPUT_CSV"
+echo "Cluster_CA,User_Nodes,System_Nodes,Pods_Count,Namespaces,Namespace_Count,Cluster_Versions" > "$OUTPUT_CSV"
 "$JQ_BIN" -r '
 to_entries[] |
 [
     .key,
-    (.value.servers | join(";")),
     .value.user_nodes,
     .value.system_nodes,
     .value.pods_count,
@@ -145,4 +216,5 @@ echo " - $OUTPUT_JSON"
 echo " - $OUTPUT_CSV"
 echo " - $SUMMARY_JSON"
 echo " - $SUMMARY_CSV"
-
+echo " - $SERVER_CSV"
+echo " - $CONTAINER_CSV"

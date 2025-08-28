@@ -138,7 +138,8 @@ get_cmd_output() {
 SERVER_NAME=$(get_cmd_output "hostname")
 SERVER_FQDN=$(get_cmd_output "hostname -f")
 HOSTNAME_UNAME=$(get_cmd_output "uname -n")
-IP_ADDRESSES=$(ip -4 addr show | grep -oP '(?<=inet\s)\d+(\.\d+){3}' | paste -sd "," -)
+# IP_ADDRESSES=$(ip -4 addr show | grep -oP '(?<=inet\s)\d+(\.\d+){3}' | paste -sd "," -)
+IP_ADDRESSES=$(ip route get 1 | awk '{print $7; exit}')
 OS_TYPE=$(get_cmd_output "uname -o")
 OS_NAME=$(get_cmd_output "uname -s")
 OS_VERSION=$(grep -oP '(?<=^PRETTY_NAME=).+' /etc/os-release | tr -d '"' )
@@ -148,6 +149,10 @@ KERNEL_VERSION=$(get_cmd_output "uname -r")
 MEMORY=$(free -h | awk '/^Mem:/{print $2}')
 CPU_CORES=$(nproc --all)
 CPU_METADATA=$(lscpu | grep -E 'Model name|Architecture' | awk -F: '{gsub(/^[ \t]+/, "", $2); print $1": "$2}' | paste -sd "," -)
+
+# ---- CPU and Memory Usage (percentages) ----
+CPU_USAGE_PERCENT=$(top -bn1 | grep "Cpu(s)" | awk '{print 100 - $8}' | awk '{printf "%.2f%%", $1}')
+MEMORY_USAGE_PERCENT=$(free | awk '/Mem/ {printf("%.2f%%", $3/$2 * 100)}')
 
 # Disks
 DISK_COUNT=$(lsblk -d | grep disk | wc -l)
@@ -299,13 +304,13 @@ for CID in $CONTAINER_IDS; do
     | grep -E '^ENTRYPOINT' \
     | sed -E 's/^ENTRYPOINT\s*//' \
     | tail -n1)
-[ -z "$ENTRYPOINT" ] && ENTRYPOINT="not_set"
+[ -z "$ENTRYPOINT" ] && ENTRYPOINT=""
 
 CMD=$(echo "$IINFO" | jq -r '.info.imageSpec.history[]?.created_by' \
     | grep -E '^CMD' \
     | sed -E 's/^CMD\s*//' \
     | tail -n1)
-[ -z "$CMD" ] && CMD="not_set"
+[ -z "$CMD" ] && CMD=""
     # EXPOSED_PORTS=$(echo "$IINFO" | jq -c '.config.exposedPorts // []')
     # VOLUME_MOUNTS=$(echo "$IINFO" | jq -c '.config.volumes // []')
 #     HOST_PORT_MAPPING=$(echo "$CINFO" | jq -c '
@@ -448,6 +453,8 @@ FINAL_JSON=$(jq -n \
 --arg memory "$MEMORY" \
 --arg cpu_cores "$CPU_CORES" \
 --arg cpu_meta "$CPU_METADATA" \
+--arg cpu_usage "$CPU_USAGE_PERCENT" \
+--arg mem_usage "$MEMORY_USAGE_PERCENT" \
 --arg disk_count "$DISK_COUNT" \
 --arg disk_names "$DISK_NAMES" \
 --arg is_container_host "$IS_CONTAINER_HOST" \
@@ -479,6 +486,8 @@ FINAL_JSON=$(jq -n \
         memory: $memory,
         cpu_cores: $cpu_cores,
         cpu_metadata: $cpu_meta,
+        cpu_usage_percent: $cpu_usage,
+        memory_usage_percent: $mem_usage,
         disk_count: $disk_count,
         disk_names: $disk_names,
         is_container_host: $is_container_host,
