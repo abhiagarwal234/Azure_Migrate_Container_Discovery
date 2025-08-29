@@ -1,237 +1,145 @@
 #!/bin/bash
 
+# -----------------------------
+# Setup Logging
+# -----------------------------
+OUTPUT_DIR="./output"
+LOG_FILE="$OUTPUT_DIR/output.log"
+mkdir -p "$OUTPUT_DIR"
+: > "$LOG_FILE"  # clear previous log
+
+log_info()  { echo "[INFO]  $(date '+%F %T') - $*" | tee -a "$LOG_FILE"; }
+log_warn()  { echo "[WARN]  $(date '+%F %T') - $*" | tee -a "$LOG_FILE"; }
+log_error() { echo "[ERROR] $(date '+%F %T') - $*" | tee -a "$LOG_FILE" >&2; }
+
+# Trap errors
+trap 'log_error "Script failed unexpectedly at line $LINENO. See $LOG_FILE for details."; exit 1' ERR
+set -o errtrace
+set -o pipefail
+
 # Ensure the script runs with sudo/root privileges
 if [ "$EUID" -ne 0 ]; then
-    echo "[INFO] This script needs root privileges. Re-running with sudo..."
+    log_info "This script needs root privileges. Re-running with sudo..."
     exec sudo "$0" "$@"
 fi
 
-echo "[INFO] Running as root..."
+log_info "Running as root..."
 
-# ==============================
-# Server Inventory Script - Part 1
-# ==============================
-
-OUTPUT_FILE="server_inventory.json"
-
-# # ---- Install jq if not available ----
-# if ! command -v jq &>/dev/null; then
-#     echo "[INFO] Installing jq..."
-#     if command -v apt &>/dev/null; then
-#         apt update && apt install -y jq
-#     elif command -v yum &>/dev/null; then
-#         yum install -y epel-release && yum install -y jq
-#     elif command -v dnf &>/dev/null; then
-#         dnf install -y jq
-#     else
-#         echo "[ERROR] Package manager not found. Install jq manually."
-#         exit 1
-#     fi
-# fi
-
-# # ---- Install crictl if not available ----
-# if ! command -v crictl &>/dev/null; then
-#     echo "[INFO] Installing crictl..."
-#     CRICTL_VERSION="v1.30.0"
-#     ARCH=$(uname -m)
-#     case "$ARCH" in
-#         x86_64) ARCH="amd64" ;;
-#         aarch64) ARCH="arm64" ;;
-#     esac
-#     curl -L https://github.com/kubernetes-sigs/cri-tools/releases/download/${CRICTL_VERSION}/crictl-${CRICTL_VERSION}-linux-${ARCH}.tar.gz -o /tmp/crictl.tar.gz
-#     tar zxvf /tmp/crictl.tar.gz -C /usr/bin
-#     rm -f /tmp/crictl.tar.gz
-# fi
-
-# # Path to bundled binaries (relative to script location)
-# SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# BIN_DIR="$SCRIPT_DIR/bin"
-
-# # ---- Setup jq ----
-# if ! command -v jq &>/dev/null; then
-#     echo "[INFO] Using bundled jq..."
-#     ARCH=$(uname -m)
-#     case "$ARCH" in
-#         x86_64)   JQ_BIN="$BIN_DIR/jq" ;;
-#         aarch64)  JQ_BIN="$BIN_DIR/jq-arm64" ;;
-#         *) echo "[ERROR] Unsupported architecture: $ARCH" ; exit 1 ;;
-#     esac
-
-#     if [[ -f "$JQ_BIN" ]]; then
-#         ln -sf "$JQ_BIN" /usr/local/bin/jq
-#     else
-#         echo "[ERROR] jq binary for $ARCH not found in $BIN_DIR"
-#         exit 1
-#     fi
-# fi
-
-# # ---- Setup crictl ----
-# if ! command -v crictl &>/dev/null; then
-#     echo "[INFO] Using bundled crictl..."
-#     ARCH=$(uname -m)
-#     case "$ARCH" in
-#         x86_64)   CRI_BIN="$BIN_DIR/crictl-amd64" ;;
-#         aarch64)  CRI_BIN="$BIN_DIR/crictl-arm64" ;;
-#         *) echo "[ERROR] Unsupported architecture: $ARCH" ; exit 1 ;;
-#     esac
-
-#     if [[ -f "$CRI_BIN" ]]; then
-#         ln -sf "$CRI_BIN" /usr/local/bin/crictl
-#     else
-#         echo "[ERROR] crictl binary for $ARCH not found in $BIN_DIR"
-#         exit 1
-#     fi
-# fi
-
-
-
-# -------------------------------------
+# -----------------------------
 # Setup bundled jq and crictl binaries
-# -------------------------------------
-
-# Path to bundled binaries (relative to script location)
+# -----------------------------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BIN_DIR="$SCRIPT_DIR/bin"
 
-# Detect architecture
 ARCH=$(uname -m)
 case "$ARCH" in
     x86_64)   ARCH_ALIAS="amd64" ;;
     aarch64)  ARCH_ALIAS="arm64" ;;
-    *)
-        echo "[ERROR] Unsupported architecture: $ARCH"
-        exit 1
-        ;;
+    *) log_error "Unsupported architecture: $ARCH"; exit 1 ;;
 esac
 
 # ---- Setup jq ----
 if [[ ! -x "$BIN_DIR/jq-$ARCH_ALIAS" ]]; then
-    echo "[ERROR] jq binary for $ARCH_ALIAS not found in $BIN_DIR"
-    exit 1
+    log_error "jq binary for $ARCH_ALIAS not found in $BIN_DIR"; exit 1
 fi
 ln -sf "$BIN_DIR/jq-$ARCH_ALIAS" "$BIN_DIR/jq"
+log_info "jq setup complete"
 
 # ---- Setup crictl ----
 if [[ ! -x "$BIN_DIR/crictl-$ARCH_ALIAS" ]]; then
-    echo "[ERROR] crictl binary for $ARCH_ALIAS not found in $BIN_DIR"
-    exit 1
+    log_error "crictl binary for $ARCH_ALIAS not found in $BIN_DIR"; exit 1
 fi
 ln -sf "$BIN_DIR/crictl-$ARCH_ALIAS" "$BIN_DIR/crictl"
+log_info "crictl setup complete"
 
-# ---- Export PATH ----
 export PATH="$BIN_DIR:$PATH"
 
 # ---- Verify ----
-echo "[INFO] Using jq: $(command -v jq) ($(jq --version))"
-echo "[INFO] Using crictl: $(command -v crictl) (version: $(crictl --version 2>&1))"
+if command -v jq &>/dev/null; then
+    log_info "Using jq: $(jq --version)"
+else
+    log_warn "jq not found or failed to execute"
+fi
 
+if command -v crictl &>/dev/null; then
+    log_info "Using crictl: $(crictl --version 2>&1)"
+else
+    log_warn "crictl not found or failed to execute"
+fi
 
 # ---- Helper to safely run commands ----
 get_cmd_output() {
     cmd="$1"
-    eval "$cmd" 2>/dev/null | tr -d '\n'
+    output=$(eval "$cmd" 2>/dev/null)
+    if [ $? -ne 0 ]; then
+        log_warn "Command failed: $cmd"
+    fi
+    echo "$output" | tr -d '\n'
 }
 
 # -----------------------------
 # Server basic info
 # -----------------------------
+log_info "Collecting server information..."
 SERVER_NAME=$(get_cmd_output "hostname")
 SERVER_FQDN=$(get_cmd_output "hostname -f")
 HOSTNAME_UNAME=$(get_cmd_output "uname -n")
-# IP_ADDRESSES=$(ip -4 addr show | grep -oP '(?<=inet\s)\d+(\.\d+){3}' | paste -sd "," -)
 IP_ADDRESSES=$(ip route get 1 | awk '{print $7; exit}')
 OS_TYPE=$(get_cmd_output "uname -o")
 OS_NAME=$(get_cmd_output "uname -s")
-OS_VERSION=$(grep -oP '(?<=^PRETTY_NAME=).+' /etc/os-release | tr -d '"' )
+OS_VERSION=$(grep -oP '(?<=^PRETTY_NAME=).+' /etc/os-release | tr -d '"')
 KERNEL_VERSION=$(get_cmd_output "uname -r")
-
-# Memory and CPU
 MEMORY=$(free -h | awk '/^Mem:/{print $2}')
 CPU_CORES=$(nproc --all)
 CPU_METADATA=$(lscpu | grep -E 'Model name|Architecture' | awk -F: '{gsub(/^[ \t]+/, "", $2); print $1": "$2}' | paste -sd "," -)
-
-# ---- CPU and Memory Usage (percentages) ----
 CPU_USAGE_PERCENT=$(top -bn1 | grep "Cpu(s)" | awk '{print 100 - $8}' | awk '{printf "%.2f%%", $1}')
 MEMORY_USAGE_PERCENT=$(free | awk '/Mem/ {printf("%.2f%%", $3/$2 * 100)}')
-
-# Disks
 DISK_COUNT=$(lsblk -d | grep disk | wc -l)
 DISK_NAMES=$(lsblk -d -o NAME,TYPE | grep disk | awk '{print $1}' | paste -sd "," -)
 
-# -----------------------------
-# Container runtimes (up to 3)
-# -----------------------------
-IS_CONTAINER_HOST="false"
-RUNTIME1=""; RUNTIME1_VER=""
-RUNTIME2=""; RUNTIME2_VER=""
-RUNTIME3=""; RUNTIME3_VER=""
+log_info "Server information collected"
 
+# -----------------------------
+# Container runtimes
+# -----------------------------
+log_info "Detecting container runtimes..."
+IS_CONTAINER_HOST="false"
+RUNTIME1=""; RUNTIME1_VER=""; RUNTIME2=""; RUNTIME2_VER=""; RUNTIME3=""; RUNTIME3_VER=""
 declare -A runtimes
 
-if [ -S /run/containerd/containerd.sock ]; then
-    runtimes["containerd"]=$(containerd --version 2>/dev/null | awk '{print $3}')
-fi
-if [ -S /var/run/docker.sock ]; then
-    runtimes["docker"]=$(docker --version 2>/dev/null | awk '{print $3}' | tr -d ',')
-fi
-if [ -S /var/run/crio/crio.sock ]; then
-    runtimes["cri-o"]=$(crio --version 2>/dev/null | awk '{print $3}')
-fi
+[ -S /run/containerd/containerd.sock ] && runtimes["containerd"]=$(containerd --version 2>/dev/null | awk '{print $3}')
+[ -S /var/run/docker.sock ] && runtimes["docker"]=$(docker --version 2>/dev/null | awk '{print $3}' | tr -d ',')
+[ -S /var/run/crio/crio.sock ] && runtimes["cri-o"]=$(crio --version 2>/dev/null | awk '{print $3}')
 
 if [ ${#runtimes[@]} -gt 0 ]; then
     IS_CONTAINER_HOST="true"
     keys=("${!runtimes[@]}")
-
-    RUNTIME1="${keys[0]}"
-    RUNTIME1_VER="${runtimes[$RUNTIME1]}"
-
-    if [ ${#runtimes[@]} -gt 1 ]; then
-        RUNTIME2="${keys[1]}"
-        RUNTIME2_VER="${runtimes[$RUNTIME2]}"
-    fi
-
-    if [ ${#runtimes[@]} -gt 2 ]; then
-        RUNTIME3="${keys[2]}"
-        RUNTIME3_VER="${runtimes[$RUNTIME3]}"
-    fi
+    RUNTIME1="${keys[0]}"; RUNTIME1_VER="${runtimes[$RUNTIME1]}"
+    [ ${#runtimes[@]} -gt 1 ] && { RUNTIME2="${keys[1]}"; RUNTIME2_VER="${runtimes[$RUNTIME2]}"; }
+    [ ${#runtimes[@]} -gt 2 ] && { RUNTIME3="${keys[2]}"; RUNTIME3_VER="${runtimes[$RUNTIME3]}"; }
 fi
+log_info "Container runtimes detection complete"
 
-# Containers count
-CONTAINERS_COUNT=$(crictl ps 2>/dev/null | wc -l)
-CONTAINERS_COUNT=$((CONTAINERS_COUNT-1)) # adjust for header line
-if [[ $CONTAINERS_COUNT -lt 0 ]]; then
-    CONTAINERS_COUNT=0
-fi
 # -----------------------------
-
-# Pods count
-PODS_COUNT=$(crictl pods 2>/dev/null | wc -l)
-PODS_COUNT=$((PODS_COUNT-1)) # adjust for header line
-
+# Containers & Pods count
+# -----------------------------
+CONTAINERS_COUNT=$(crictl ps 2>/dev/null | tail -n +2 | wc -l)
+PODS_COUNT=$(crictl pods 2>/dev/null | tail -n +2 | wc -l)
+log_info "Containers: $CONTAINERS_COUNT, Pods: $PODS_COUNT"
 
 # -----------------------------
 # Kubernetes info
 # -----------------------------
-IS_K8S_NODE="false"
-NODE_TYPE=""
-K8S_CLUSTER_CA_HASH=""
-K8S_CLUSTER_NAME=""
-K8S_VERSION=""
-
+IS_K8S_NODE="false"; NODE_TYPE=""; K8S_CLUSTER_CA_HASH=""; K8S_CLUSTER_NAME=""; K8S_VERSION=""
 if pgrep kubelet >/dev/null 2>&1; then
     IS_K8S_NODE="true"
-
-     # Capture kubelet (Kubernetes) version
     K8S_VERSION=$(kubelet --version 2>/dev/null | awk '{print $2}')
-
     # Determine node type
     if pgrep -fl kube-apiserver >/dev/null 2>&1; then
         NODE_TYPE="system"
     else
         NODE_TYPE="user"
     fi
-
-    # Extract from kubelet.conf
     if [ -f /etc/kubernetes/kubelet.conf ]; then
         # Extract CA data, decode from base64, hash with sha256
         CA_DATA=$(grep "certificate-authority-data:" /etc/kubernetes/kubelet.conf | awk '{print $2}')
@@ -239,9 +147,6 @@ if pgrep kubelet >/dev/null 2>&1; then
             K8S_CLUSTER_CA_HASH=$(echo "$CA_DATA" | base64 -d 2>/dev/null | sha256sum | awk '{print $1}')
         fi
 
-
-        # Extract the cluster name that belongs to the "clusters:" section.
-        # We look for 'clusters:' then scan until the next top-level key and print the first 'name:' we see.
         K8S_CLUSTER_NAME=$(awk '
         /^clusters:/ { in_clusters=1; next }   # start capturing after clusters:
         in_clusters && /^contexts:/ { in_clusters=0 }  # stop at next top-level key
@@ -249,15 +154,21 @@ if pgrep kubelet >/dev/null 2>&1; then
         ' /etc/kubernetes/kubelet.conf)
     fi
 fi
+log_info "Kubernetes info collected: node=$IS_K8S_NODE, type=$NODE_TYPE, version=$K8S_VERSION"
 
 # -----------------------------
 # Container Inventory
 # -----------------------------
+log_info "Collecting container inventory..."
 declare -A CONTAINER_JSON
-CONTAINER_IDS=$(crictl ps -a -q)
+CONTAINER_IDS=$(crictl ps -a -q 2>/dev/null)
 
 for CID in $CONTAINER_IDS; do
-    CINFO=$(crictl inspect "$CID")
+    CINFO=$(crictl inspect "$CID" 2>/dev/null)
+    if [ -z "$CINFO" ]; then
+        log_warn "Failed to inspect container $CID"
+        continue
+    fi
     CONTAINER_NAME=$(echo "$CINFO" | jq -r '.info.config.metadata.name')
     IMAGE_ID=$(echo "$CINFO" | jq -r '.status.image.image')
     POD_ID=$(echo "$CINFO" | jq -r '.info.sandboxID')
@@ -303,13 +214,13 @@ for CID in $CONTAINER_IDS; do
     ENTRYPOINT=$(echo "$IINFO" | jq -r '.info.imageSpec.history[]?.created_by' \
     | grep -E '^ENTRYPOINT' \
     | sed -E 's/^ENTRYPOINT\s*//' \
-    | tail -n1)
+    | tail -n1 || true)
 [ -z "$ENTRYPOINT" ] && ENTRYPOINT=""
 
 CMD=$(echo "$IINFO" | jq -r '.info.imageSpec.history[]?.created_by' \
     | grep -E '^CMD' \
     | sed -E 's/^CMD\s*//' \
-    | tail -n1)
+    | tail -n1 || true)
 [ -z "$CMD" ] && CMD=""
     # EXPOSED_PORTS=$(echo "$IINFO" | jq -c '.config.exposedPorts // []')
     # VOLUME_MOUNTS=$(echo "$IINFO" | jq -c '.config.volumes // []')
@@ -391,35 +302,16 @@ HOST_PORT_MAPPING=$(echo "$CINFO" | jq -c '
         }'
     )
 done
-
+log_info "Container inventory collection complete"
 CONTAINER_INVENTORY=$(jq -n 'reduce inputs as $item ({}; . + $item)' \
     <<< "$(for k in "${!CONTAINER_JSON[@]}"; do
         echo "{\"$k\": ${CONTAINER_JSON[$k]}}"
     done)")
 
-# # -----------------------------
-# # Cluster Inventory (Namespaces + Images)
-# # -----------------------------
-
-# # Get unique namespaces from container inventory
-# NAMESPACES=$(echo "$CONTAINER_INVENTORY" | jq -r '.[].namespace' | sort -u | jq -R . | jq -s .)
-
-# # Get all image IDs from crictl (remove sha256: prefix)
-# IMAGES=$(crictl images -q | sed 's/^sha256://g' | sort -u | jq -R . | jq -s .)
-
-# # Build cluster inventory JSON
-# CLUSTER_INVENTORY=$(jq -n \
-#   --argjson namespaces "$NAMESPACES" \
-#   --argjson images "$IMAGES" \
-#   '{
-#       namespaces: $namespaces,
-#       images: $images
-#   }')
-
 # -----------------------------
-# Cluster Inventory (Namespaces + Images)
+# Cluster Inventory
 # -----------------------------
-
+log_info "Collecting cluster inventory..."
 # Get unique namespaces from container inventory
 NAMESPACES=$(echo "$CONTAINER_INVENTORY" | jq -r '.[].namespace' | sort -u | jq -R . | jq -s .)
 
@@ -436,10 +328,10 @@ CLUSTER_INVENTORY=$(jq -n \
       images: $images
   }')
 
-
+log_info "Cluster inventory collection complete"
 
 # -----------------------------
-# Merge All Info into JSON
+# Merge & Save JSON
 # -----------------------------
 FINAL_JSON=$(jq -n \
 --arg server_name "$SERVER_NAME" \
@@ -511,14 +403,8 @@ FINAL_JSON=$(jq -n \
     cluster_inventory: $cluster_inventory,
 }'
 )
-
 # -----------------------------
 # Save output into collector_output folder
 # -----------------------------
-OUTPUT_DIR="./output"
-mkdir -p "$OUTPUT_DIR"
-
 OUTPUT_FILE="$OUTPUT_DIR/Result_${SERVER_NAME}.json"
-echo "$FINAL_JSON" > "$OUTPUT_FILE"
-
-echo "✅ Inventory saved to $OUTPUT_FILE"
+echo "$FINAL_JSON" > "$OUTPUT_FILE" && log_info "Inventory saved to $OUTPUT_FILE"
