@@ -26,10 +26,10 @@ The packages should now be available in your home directory:
 Before modifying or deleting files, provide write permissions:
 
 # Collector Package
-chmod -R u+rwX ~/CollectorPackage
+chmod -R u+rwX ./CollectorPackage
 
 # Aggregator Package
-chmod -R u+rwX ~/AggregatorPackage
+chmod -R u+rwX ./AggregatorPackage
 
 ---
 
@@ -38,12 +38,14 @@ chmod -R u+rwX ~/AggregatorPackage
 Make scripts and binaries executable:
 
 # Collector Package
-chmod u+x ~/CollectorPackage/collector_script.sh
-chmod u+x ~/CollectorPackage/bin/*
+cd CollectorPackage
+chmod u+x ./collector_script.sh
+chmod u+x ./bin/*
 
 # Aggregator Package
-chmod u+x ~/AggregatorPackage/aggregator_script.sh
-chmod u+x ~/AggregatorPackage/deps/bin/*
+cd AggregatorPackage
+chmod u+x ./aggregator_script.sh
+chmod u+x ./bin/*
 
 ---
 
@@ -52,10 +54,10 @@ chmod u+x ~/AggregatorPackage/deps/bin/*
 Convert line endings to Unix-style:
 
 # Collector Package
-sed -i 's/\r$//' ~/CollectorPackage/collector_script.sh
+sed -i 's/\r$//' ./collector_script.sh
 
 # Aggregator Package
-sed -i 's/\r$//' ~/AggregatorPackage/aggregator_script.sh
+sed -i 's/\r$//' ./aggregator_script.sh
 
 ---
 
@@ -64,10 +66,10 @@ sed -i 's/\r$//' ~/AggregatorPackage/aggregator_script.sh
 After setting permissions, you can run the scripts as described below:
 
 # Collector Package
-~/CollectorPackage/collector_script.sh
+./collector_script.sh
 
 # Aggregator Package
-~/AggregatorPackage/aggregator_script.sh
+./aggregator_script.sh
 
 ---
 
