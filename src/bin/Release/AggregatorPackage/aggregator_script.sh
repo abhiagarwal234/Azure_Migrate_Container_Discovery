@@ -45,6 +45,10 @@ SUMMARY_CSV="$OUTPUT_DIR/summary.csv"            # renamed
 SERVER_CSV="$OUTPUT_DIR/servers_inventory.csv"
 CONTAINER_CSV="$OUTPUT_DIR/containers_inventory.csv"
 
+CLUSTER_JSON_TMP=$(mktemp)
+> "$CLUSTER_JSON_TMP"
+
+
 # ==============================
 # Aggregated Data Variables
 # ==============================
@@ -153,14 +157,34 @@ for file in "$INVENTORY_DIR"/*.json; do
     fi
 done
 
+# # ==============================
+# # Summary File Generation
+# # ==============================
+# TOTAL_IMAGES=$(sort -u "$IMAGES_TMP" | wc -l)
+# TOTAL_CLUSTERS=$(($(wc -l < "$OUTPUT_CSV") - 1)) # minus header
+
+# echo "Servers Scanned,Servers With Containers,Total Containers,Total Unique Images,Total K8s Clusters" > "$SUMMARY_CSV"
+# echo "$TOTAL_SERVERS,$SERVERS_WITH_CONTAINERS,$TOTAL_CONTAINERS,$TOTAL_IMAGES,$TOTAL_CLUSTERS" >> "$SUMMARY_CSV"
+
 # ==============================
 # Summary File Generation
 # ==============================
+# Count unique images
 TOTAL_IMAGES=$(sort -u "$IMAGES_TMP" | wc -l)
-TOTAL_CLUSTERS=$(($(wc -l < "$OUTPUT_CSV") - 1)) # minus header
 
-echo "Servers Scanned,Servers With Containers,Total Containers,Total Unique Images,Total K8s Clusters" > "$SUMMARY_CSV"
-echo "$TOTAL_SERVERS,$SERVERS_WITH_CONTAINERS,$TOTAL_CONTAINERS,$TOTAL_IMAGES,$TOTAL_CLUSTERS" >> "$SUMMARY_CSV"
+
+# Count total clusters from cluster CSV (subtract header)
+TOTAL_CLUSTERS=$(($(wc -l < "$OUTPUT_CSV") - 1))
+
+# Write summary in the required format
+{
+echo "Metric,Value"
+echo "Total Servers Scanned,$TOTAL_SERVERS"
+echo "Servers with Containers,$SERVERS_WITH_CONTAINERS"
+echo "Total Containers,$TOTAL_CONTAINERS"
+echo "Total Unique Images,$TOTAL_IMAGES"
+echo "Total Number of K8s cluster,$TOTAL_CLUSTERS"
+} > "$SUMMARY_CSV"
 
 #############################################
 # Final Output

@@ -246,7 +246,7 @@ if pgrep kubelet >/dev/null 2>&1; then
         /^clusters:/ { in_clusters=1; next }   # start capturing after clusters:
         in_clusters && /^contexts:/ { in_clusters=0 }  # stop at next top-level key
         in_clusters && /name:/ { print $2 }
-        ' /etc/kubernetes/kubelet.conf)    
+        ' /etc/kubernetes/kubelet.conf)
     fi
 fi
 
@@ -289,7 +289,7 @@ for CID in $CONTAINER_IDS; do
       end
   ' \
   | awk '{print tolower($0)}')
-    
+
     NETWORK_MODE=$(echo "$PINFO" | jq -r '.status.linux.namespaces.options.network // "unknown"')
     # Check if pod belongs to a StatefulSet (label present)
     IS_STATEFUL=$(echo "$PINFO" | jq -r 'if .info.config.labels["statefulset.kubernetes.io/pod-name"] then true else false end')
@@ -331,14 +331,14 @@ CMD=$(echo "$IINFO" | jq -r '.info.imageSpec.history[]?.created_by' \
 
 # exposed_ports must be JSON array
 EXPOSED_PORTS=$(echo "$CINFO" | jq -c '
-  .status.annotations["io.kubernetes.container.ports"] 
+  .status.annotations["io.kubernetes.container.ports"]
   | (if . then fromjson else [] end)
   | map(.containerPort)
 ')
 
 # host_port_mapping must be JSON array
 HOST_PORT_MAPPING=$(echo "$CINFO" | jq -c '
-  .status.annotations["io.kubernetes.container.ports"] 
+  .status.annotations["io.kubernetes.container.ports"]
   | (if . then fromjson else [] end)
   | map(
       if has("hostPort") and .hostPort != null
@@ -515,10 +515,10 @@ FINAL_JSON=$(jq -n \
 # -----------------------------
 # Save output into collector_output folder
 # -----------------------------
-OUTPUT_DIR="./collector_output"
+OUTPUT_DIR="./output"
 mkdir -p "$OUTPUT_DIR"
 
-OUTPUT_FILE="$OUTPUT_DIR/full_inventory_${SERVER_NAME}.json"
+OUTPUT_FILE="$OUTPUT_DIR/Result_${SERVER_NAME}.json"
 echo "$FINAL_JSON" > "$OUTPUT_FILE"
 
 echo "✅ Inventory saved to $OUTPUT_FILE"
