@@ -67,6 +67,13 @@ echo "Container Name,Image Name,Image Tag,Host Server,Runtime,CPU Limit,Memory L
 
 echo "Cluster CA,User Nodes,System Nodes,Pods Count,Cluster Versions,Namespace Count,Namespaces" > "$OUTPUT_CSV"
 
+# We’ll use an associative array keyed by CA_CRT
+declare -A CLUSTER_USER_COUNT
+declare -A CLUSTER_SYSTEM_COUNT
+declare -A CLUSTER_POD_COUNT
+declare -A CLUSTER_VERSION
+declare -A CLUSTER_NS
+
 # ==============================
 # Process Inventory Files
 # ==============================
@@ -92,9 +99,95 @@ for file in "$INVENTORY_DIR"/*.json; do
 
     "$JQ_BIN" -r '.cluster_inventory.images[]? // empty' "$file" >> "$IMAGES_TMP"
 
-    # ---- Server CSV Row ----
+    # # ---- Server CSV Row ----
+    # "$JQ_BIN" -r '
+    # .container_inventory | to_entries[]? |
+    # [
+    #     .value.container_name,
+    #     .value.image_name,
+    #     .value.image_tag,
+    #     .value.host_server,
+    #     .value.runtime,
+    #     .value.cpu_limit,
+    #     .value.memory_limit_mb,
+    #     .value.running_as_root,
+    #     .value.entrypoint,
+    #     .value.command,
+    #     .value.namespace,
+    #     .value.is_stateful,
+    #     (.value.exposed_ports | tojson),
+    #     (.value.host_port_mapping | tojson),
+    #     .value.restart_policy,
+    #     .value.network_mode,
+    #     (.value.labels | tojson),
+    #     (.value.env_vars | tostring)
+    # ] | @csv
+    # ' "$file" >> "$CONTAINER_CSV" || log_error "Failed processing container data from $file"
+
+        # -------- Server CSV Row --------
     "$JQ_BIN" -r '
-    .container_inventory | to_entries[]? |
+    [
+        .server_inventory.server_name,
+        .server_inventory.fqdn,
+        .server_inventory.ip_address,
+        .server_inventory.os_type,
+        .server_inventory.os_version,
+        .server_inventory.kernel_version,
+        .server_inventory.memory,
+        .server_inventory.cpu_cores,
+        .server_inventory.cpu_metadata,
+        .server_inventory.cpu_usage_percent,
+        .server_inventory.memory_usage_percent,
+        .server_inventory.disk_count,
+        .server_inventory.disk_names,
+        .server_inventory.is_container_host,
+        .server_inventory.container_runtime1,
+        .server_inventory.container_runtime1_version,
+        .server_inventory.container_runtime2,
+        .server_inventory.container_runtime2_version,
+        .server_inventory.container_runtime3,
+        .server_inventory.container_runtime3_version,
+        .server_inventory.containers_count,
+        .server_inventory.pods_count,
+        .server_inventory.is_k8s_node,
+        .server_inventory.node_type,
+        .server_inventory.kubernetes_version,
+        .server_inventory.k8s_cluster["ca.crt"]
+    ] | @csv
+    ' "$file" >> "$SERVER_CSV" || log_error "Failed processing container data from $file"
+
+
+
+    # # ---- Container CSV Rows ----
+    # "$JQ_BIN" -r '
+    # .container_inventory | to_entries[]? |
+    # [
+    #     .key,
+    #     .value.container_name,
+    #     .value.image_id,
+    #     .value.image_name,
+    #     .value.image_tag,
+    #     .value.host_server,
+    #     .value.runtime,
+    #     .value.cpu_limit,
+    #     .value.memory_limit_mb,
+    #     .value.running_as_root,
+    #     .value.entrypoint,
+    #     .value.command,
+    #     .value.namespace,
+    #     .value.is_stateful,
+    #     (.value.exposed_ports | tojson),
+    #     (.value.host_port_mapping | tojson),
+    #     .value.restart_policy,
+    #     .value.network_mode,
+    #     (.value.labels | tojson),
+    #     (.value.env_vars | tostring)
+    # ] | @csv
+    # ' "$file" >> "$CONTAINER_CSV" || log_error "Failed processing container data from $file"
+
+    # -------- Container CSV Rows --------
+    "$JQ_BIN" -r '
+    .container_inventory | to_entries[] |
     [
         .value.container_name,
         .value.image_name,
@@ -115,47 +208,62 @@ for file in "$INVENTORY_DIR"/*.json; do
         (.value.labels | tojson),
         (.value.env_vars | tostring)
     ] | @csv
-    ' "$file" >> "$CONTAINER_CSV" || log_error "Failed processing container data from $file"
+    ' "$file" >> "$CONTAINER_CSV"
+
+# ---- Aggregated Cluster CSV Row ----
 
 
-    # ---- Container CSV Rows ----
-    "$JQ_BIN" -r '
-    .container_inventory | to_entries[]? |
-    [
-        .key,
-        .value.container_name,
-        .value.image_id,
-        .value.image_name,
-        .value.image_tag,
-        .value.host_server,
-        .value.runtime,
-        .value.cpu_limit,
-        .value.memory_limit_mb,
-        .value.running_as_root,
-        .value.entrypoint,
-        .value.command,
-        .value.namespace,
-        .value.is_stateful,
-        (.value.exposed_ports | tojson),
-        (.value.host_port_mapping | tojson),
-        .value.restart_policy,
-        .value.network_mode,
-        (.value.labels | tojson),
-        (.value.env_vars | tostring)
-    ] | @csv
-    ' "$file" >> "$CONTAINER_CSV" || log_error "Failed processing container data from $file"
 
-    # ---- Aggregated Cluster CSV Row ----
-    if [[ -n "$CA_CRT" && "$CA_CRT" != "null" && -n "$SERVER_NAME" && "$SERVER_NAME" != "null" ]]; then
-        if [[ "$NODE_TYPE" == "user" ]]; then
-            IS_USER=1; IS_SYSTEM=0
-        else
-            IS_USER=0; IS_SYSTEM=1
-        fi
+if [[ -n "$CA_CRT" && "$CA_CRT" != "null" && -n "$SERVER_NAME" && "$SERVER_NAME" != "null" ]]; then
+    # Initialize cluster if not seen
+    : "${CLUSTER_USER_COUNT[$CA_CRT]:=0}"
+    : "${CLUSTER_SYSTEM_COUNT[$CA_CRT]:=0}"
+    : "${CLUSTER_POD_COUNT[$CA_CRT]:=0}"
+    : "${CLUSTER_NS[$CA_CRT]:=""}"
 
-        echo "\"$CA_CRT\",\"$IS_USER\",\"$IS_SYSTEM\",\"$POD_COUNT\",\"$K8S_VERSION\",\"$(echo "$NS_JSON" | "$JQ_BIN" length)\",\"$(echo "$NS_JSON" | "$JQ_BIN" -r '.[]' | paste -sd';' -)\"" >> "$OUTPUT_CSV"
+if [[ "$NODE_TYPE" == "user" ]]; then
+    CLUSTER_USER_COUNT[$CA_CRT]=$(( ${CLUSTER_USER_COUNT[$CA_CRT]:-0} + 1 ))
+else
+    CLUSTER_SYSTEM_COUNT[$CA_CRT]=$(( ${CLUSTER_SYSTEM_COUNT[$CA_CRT]:-0} + 1 ))
+fi
+
+CLUSTER_POD_COUNT[$CA_CRT]=$(( ${CLUSTER_POD_COUNT[$CA_CRT]:-0} + POD_COUNT ))
+
+
+    # Keep K8s version (assuming consistent per cluster)
+    CLUSTER_VERSION[$CA_CRT]="$K8S_VERSION"
+
+    # Collect namespaces (append, dedup later)
+    NS_LIST=$(echo "$NS_JSON" | "$JQ_BIN" -r '.[]')
+    if [[ -n "$NS_LIST" ]]; then
+        CLUSTER_NS[$CA_CRT]="${CLUSTER_NS[$CA_CRT]}${CLUSTER_NS[$CA_CRT]:+ }$NS_LIST"
     fi
+    # CLUSTER_NS[$CA_CRT]="${CLUSTER_NS[$CA_CRT]} $NS_LIST"
+fi
+
 done
+
+# ---- Write CSV Output ----
+for CRT in "${!CLUSTER_USER_COUNT[@]}"; do
+    USER_COUNT=${CLUSTER_USER_COUNT[$CRT]}
+    SYSTEM_COUNT=${CLUSTER_SYSTEM_COUNT[$CRT]}
+    POD_COUNT=${CLUSTER_POD_COUNT[$CRT]}
+    VERSION=${CLUSTER_VERSION[$CRT]}
+
+    # # Deduplicate namespaces and join with ;
+    # NS_UNIQUE=$(echo "${CLUSTER_NS[$CRT]}" | tr ' ' '\n' | sort -u | paste -sd';' -)
+
+    # echo "\"$CRT\",\"$USER_COUNT\",\"$SYSTEM_COUNT\",\"$POD_COUNT\",\"$VERSION\",\"$(echo "$NS_UNIQUE" | tr ';' '\n' | wc -l)\",\"$NS_UNIQUE\"" >> "$OUTPUT_CSV"
+    # Deduplicate namespaces and join with ;
+    NS_UNIQUE=$(echo "${CLUSTER_NS[$CRT]}" | tr ' ' '\n' | grep -v '^$' | sort -u | paste -sd';' -)
+
+    # Namespace count = number of unique entries
+    NS_COUNT=$(echo "$NS_UNIQUE" | tr ';' '\n' | grep -vc '^$')
+
+    echo "\"$CRT\",\"$USER_COUNT\",\"$SYSTEM_COUNT\",\"$POD_COUNT\",\"$VERSION\",\"$NS_COUNT\",\"$NS_UNIQUE\"" >> "$OUTPUT_CSV"
+
+done
+
 
 # # ==============================
 # # Summary File Generation
