@@ -46,10 +46,10 @@ case "$ARCH" in
 esac
 
 # ---- Setup jq ----
-if [[ ! -x "$BIN_DIR/jq-$ARCH_ALIAS" ]]; then
+if [[ ! -x "$BIN_DIR/jq-linux-$ARCH_ALIAS" ]]; then
     log_error "jq binary for $ARCH_ALIAS not found in $BIN_DIR"; exit 1
 fi
-ln -sf "$BIN_DIR/jq-$ARCH_ALIAS" "$BIN_DIR/jq"
+ln -sf "$BIN_DIR/jq-linux-$ARCH_ALIAS" "$BIN_DIR/jq"
 log_info "jq setup complete"
 
 # ---- Setup crictl ----
