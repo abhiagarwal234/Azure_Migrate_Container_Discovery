@@ -100,7 +100,7 @@ IMAGES_TMP=$(mktemp)
 # ==============================
 echo "Host Server,FQDN,IP Address,OS Type,OS Version,Kernel Version,Memory,CPU Cores,CPU Metadata,CPU Usage Percent,Memory Usage Percent,Disk Count,Disk Names,Is Container Host,Container Runtime1,Container Runtime1 Version,Container Runtime2,Container Runtime2 Version,Container Runtime3,Container Runtime3 Version,Containers Count,Pods Count,Is K8s Node,Node Type,Kubernetes Version,Cluster Hash" > "$SERVER_CSV"
 
-echo "Container Name,Image Name,Image Tag,Host Server,Runtime,CPU Limit,Memory Limit MB,Running As Root,Entrypoint,Command,Namespace,Is Stateful,Exposed Ports,Host Port Mapping,Restart Policy,Network Mode,Labels,Env Vars" > "$CONTAINER_CSV"
+echo "Container Name,Cluster CA,Image Name,Image Tag,Host Server,Runtime,CPU Limit,Memory Limit MB,Running As Root,Entrypoint,Command,Namespace,Is Stateful,Exposed Ports,Host Port Mapping,Restart Policy,Network Mode,Labels,Env Vars" > "$CONTAINER_CSV"
 
 echo "Cluster CA,User Nodes,System Nodes,Pods Count,Cluster Versions,Namespace Count,Namespaces" > "$OUTPUT_CSV"
 
@@ -136,30 +136,6 @@ for file in "$INVENTORY_DIR"/*.json; do
 
     "$JQ_BIN" -r '.cluster_inventory.images[]? // empty' "$file" >> "$IMAGES_TMP"
 
-    # # ---- Server CSV Row ----
-    # "$JQ_BIN" -r '
-    # .container_inventory | to_entries[]? |
-    # [
-    #     .value.container_name,
-    #     .value.image_name,
-    #     .value.image_tag,
-    #     .value.host_server,
-    #     .value.runtime,
-    #     .value.cpu_limit,
-    #     .value.memory_limit_mb,
-    #     .value.running_as_root,
-    #     .value.entrypoint,
-    #     .value.command,
-    #     .value.namespace,
-    #     .value.is_stateful,
-    #     (.value.exposed_ports | tojson),
-    #     (.value.host_port_mapping | tojson),
-    #     .value.restart_policy,
-    #     .value.network_mode,
-    #     (.value.labels | tojson),
-    #     (.value.env_vars | tostring)
-    # ] | @csv
-    # ' "$file" >> "$CONTAINER_CSV" || log_error "Failed processing container data from $file"
 
         # -------- Server CSV Row --------
     "$JQ_BIN" -r '
@@ -194,39 +170,12 @@ for file in "$INVENTORY_DIR"/*.json; do
     ' "$file" >> "$SERVER_CSV" || log_error "Failed processing container data from $file"
 
 
-
-    # # ---- Container CSV Rows ----
-    # "$JQ_BIN" -r '
-    # .container_inventory | to_entries[]? |
-    # [
-    #     .key,
-    #     .value.container_name,
-    #     .value.image_id,
-    #     .value.image_name,
-    #     .value.image_tag,
-    #     .value.host_server,
-    #     .value.runtime,
-    #     .value.cpu_limit,
-    #     .value.memory_limit_mb,
-    #     .value.running_as_root,
-    #     .value.entrypoint,
-    #     .value.command,
-    #     .value.namespace,
-    #     .value.is_stateful,
-    #     (.value.exposed_ports | tojson),
-    #     (.value.host_port_mapping | tojson),
-    #     .value.restart_policy,
-    #     .value.network_mode,
-    #     (.value.labels | tojson),
-    #     (.value.env_vars | tostring)
-    # ] | @csv
-    # ' "$file" >> "$CONTAINER_CSV" || log_error "Failed processing container data from $file"
-
     # -------- Container CSV Rows --------
-    "$JQ_BIN" -r '
+    "$JQ_BIN" -r --arg CA_CRT "$CA_CRT" '
     .container_inventory | to_entries[] |
     [
         .value.container_name,
+        $CA_CRT,
         .value.image_name,
         .value.image_tag,
         .value.host_server,
