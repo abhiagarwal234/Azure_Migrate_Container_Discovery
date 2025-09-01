@@ -7,15 +7,18 @@
 # ==============================
 # Setup Directories
 # ==============================
-JQ_BIN="/bin/jq"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BIN_DIR="$SCRIPT_DIR/bin"
 
-INVENTORY_DIR="./collector_output"   # renamed input folder
-OUTPUT_DIR="./output"                # renamed output folder
+INVENTORY_DIR="$SCRIPT_DIR/collector_output"   # renamed input folder
+OUTPUT_DIR="$SCRIPT_DIR/output"                # renamed output folder
 mkdir -p "$OUTPUT_DIR"
+
 
 # ==============================
 # Setup Error Logging
 # ==============================
+
 LOG_FILE="$OUTPUT_DIR/output.log"
 : > "$LOG_FILE"   # clear log file
 
@@ -24,6 +27,40 @@ log_error() { echo "[ERROR] $*" | tee -a "$LOG_FILE" >&2; }
 
 trap 'log_error "Script failed unexpectedly at line $LINENO. See $LOG_FILE for details."; exit 1' ERR
 set -o errtrace
+
+# ==============================
+# Detect Architecture
+# ==============================
+ARCH=$(uname -m)
+case "$ARCH" in
+    x86_64)   ARCH_ALIAS="amd64" ;;
+    aarch64)  ARCH_ALIAS="arm64" ;;
+    *) log_error "Unsupported architecture: $ARCH"; exit 1 ;;
+esac
+
+# ==============================
+# Setup jq
+# ==============================
+if [[ ! -x "$BIN_DIR/jq-linux-$ARCH_ALIAS" ]]; then
+    log_error "jq binary for $ARCH_ALIAS not found in $BIN_DIR"; exit 1
+fi
+
+# Symlink to uniform name "jq"
+ln -sf "$BIN_DIR/jq-linux-$ARCH_ALIAS" "$BIN_DIR/jq"
+log_info "jq setup complete"
+
+# Point aggregator to packaged jq
+JQ_BIN="$BIN_DIR/jq"
+
+# ==============================
+# Verify jq
+# ==============================
+if "$JQ_BIN" --version &>/dev/null; then
+    log_info "Using jq: $($JQ_BIN --version)"
+else
+    log_error "jq not found or failed to execute"
+    exit 1
+fi
 
 log_info "Starting Aggregator Script..."
 
