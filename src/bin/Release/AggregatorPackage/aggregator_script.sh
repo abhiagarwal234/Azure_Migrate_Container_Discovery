@@ -102,7 +102,7 @@ echo "Host Server,FQDN,IP Address,OS Type,OS Version,Kernel Version,Memory,CPU C
 
 echo "Container Name,Cluster CA,Image Name,Image Tag,Host Server,Runtime,CPU Limit,Memory Limit MB,Running As Root,Entrypoint,Command,Namespace,Is Stateful,Exposed Ports,Host Port Mapping,Restart Policy,Network Mode,Labels,Env Vars" > "$CONTAINER_CSV"
 
-echo "Cluster CA,User Nodes,System Nodes,Pods Count,Cluster Versions,Namespace Count,Namespaces" > "$OUTPUT_CSV"
+echo "Cluster CA,Cluster Versions,System Nodes,User Nodes,Pods Count,Namespace Count,Namespaces" > "$OUTPUT_CSV"
 
 # We’ll use an associative array keyed by CA_CRT
 declare -A CLUSTER_USER_COUNT
@@ -236,18 +236,13 @@ for CRT in "${!CLUSTER_USER_COUNT[@]}"; do
     POD_COUNT=${CLUSTER_POD_COUNT[$CRT]}
     VERSION=${CLUSTER_VERSION[$CRT]}
 
-    # # Deduplicate namespaces and join with ;
-    # NS_UNIQUE=$(echo "${CLUSTER_NS[$CRT]}" | tr ' ' '\n' | sort -u | paste -sd';' -)
-
-    # echo "\"$CRT\",\"$USER_COUNT\",\"$SYSTEM_COUNT\",\"$POD_COUNT\",\"$VERSION\",\"$(echo "$NS_UNIQUE" | tr ';' '\n' | wc -l)\",\"$NS_UNIQUE\"" >> "$OUTPUT_CSV"
     # Deduplicate namespaces and join with ;
     NS_UNIQUE=$(echo "${CLUSTER_NS[$CRT]}" | tr ' ' '\n' | grep -v '^$' | sort -u | paste -sd';' -)
 
     # Namespace count = number of unique entries
     NS_COUNT=$(echo "$NS_UNIQUE" | tr ';' '\n' | grep -vc '^$')
 
-    echo "\"$CRT\",\"$USER_COUNT\",\"$SYSTEM_COUNT\",\"$POD_COUNT\",\"$VERSION\",\"$NS_COUNT\",\"$NS_UNIQUE\"" >> "$OUTPUT_CSV"
-
+    echo "\"$CRT\",\"$VERSION\",\"$SYSTEM_COUNT\",\"$USER_COUNT\",\"$POD_COUNT\",\"$NS_COUNT\",\"$NS_UNIQUE\"" >> "$OUTPUT_CSV"
 done
 
 
