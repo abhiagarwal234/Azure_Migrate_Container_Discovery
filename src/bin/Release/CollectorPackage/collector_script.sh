@@ -30,6 +30,13 @@ log_info "Running as root..."
 # -----------------------------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BIN_DIR="$SCRIPT_DIR/bin"
+# Extract crictl binaries for amd64 and arm64 into BIN_DIR
+
+tar -zxvf "$BIN_DIR/crictl-v1.33.0-linux-amd64.tar.gz" -C "$BIN_DIR"
+mv "$BIN_DIR/crictl" "$BIN_DIR/crictl-amd64"
+
+tar -zxvf "$BIN_DIR/crictl-v1.33.0-linux-arm64.tar.gz" -C "$BIN_DIR"
+mv "$BIN_DIR/crictl" "$BIN_DIR/crictl-arm64"
 
 ARCH=$(uname -m)
 case "$ARCH" in
@@ -408,3 +415,11 @@ FINAL_JSON=$(jq -n \
 # -----------------------------
 OUTPUT_FILE="$OUTPUT_DIR/Result_${SERVER_NAME}.json"
 echo "$FINAL_JSON" > "$OUTPUT_FILE" && log_info "Inventory saved to $OUTPUT_FILE"
+
+
+# --------------------------------
+# Remove the crictl binaries
+# --------------------------------
+rm -f "$BIN_DIR/crictl"
+rm -f "$BIN_DIR/crictl-amd64"
+rm -f "$BIN_DIR/crictl-arm64"
